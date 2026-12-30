@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { Store } from "./core/store.js";
 import { renderResumeContext, resumeOptionsFromEnv } from "./core/resume.js";
-import { ClaimType, Claim, Confidence, SCHEMA_VERSION, SchemaTooNewError, Status } from "./core/claim.js";
+import { ClaimType, Claim, Confidence, SCHEMA_VERSION, SchemaTooNewError, Status, UnreadableClaimError } from "./core/claim.js";
 import { commit, ensureRepo, log as gitLog, revert, unpushedCount } from "./core/git.js";
 import { reconcile, CaptureOp } from "./core/reconcile.js";
 import { resolveClaim, ResolveAction } from "./core/resolve.js";
@@ -14,7 +14,7 @@ function fail(msg: string): never {
 }
 
 process.on("uncaughtException", (e) => {
-  if (e instanceof SchemaTooNewError) fail(`continuity: ${e.message}`);
+  if (e instanceof SchemaTooNewError || e instanceof UnreadableClaimError) fail(`continuity: ${e.message}`);
   throw e;
 });
 
@@ -50,6 +50,8 @@ function getStore(): Store {
     const known = Store.listProjects().join(", ") || "none";
     fail(`No project selected. Use --project <name>, or run 'continuity init' in a repo. Known projects: ${known}`);
   }
+  // stderr, so `list` and `capture` output stays parseable. `resume` says it inline too.
+  for (const u of s.unreadable()) console.error(`continuity: skipped ${u.file}: ${u.why}`);
   return s;
 }
 
@@ -82,7 +84,7 @@ switch (cmd) {
   case "resume": {
     {
       const s = getStore();
-      process.stdout.write(renderResumeContext(s.list(), { mode: s.mode, unpushed: unpushedCount(s.gitDir, s.gitPath), unreviewed: review(s).changes.length }, resumeOptionsFromEnv()));
+      process.stdout.write(renderResumeContext(s.list(), { mode: s.mode, unpushed: unpushedCount(s.gitDir, s.gitPath), unreviewed: review(s).changes.length, unreadable: s.unreadable() }, resumeOptionsFromEnv()));
     }
     break;
   }

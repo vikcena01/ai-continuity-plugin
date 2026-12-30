@@ -18,8 +18,9 @@ if (input.session_id && !throttle("start", input.session_id, 5_000)) process.exi
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const store = Store.resolve({ cwd: root });
 const claims = store?.list() ?? [];
+const unreadable = store?.unreadable() ?? [];
 
-if (claims.length) {
+if (claims.length || unreadable.length) {
   const additionalContext =
     "Restored project state from the Continuity layer. Treat 🔒 FROZEN items and " +
     "🚫 rejected alternatives as authoritative — do not re-open or re-propose them.\n\n" +
@@ -30,6 +31,7 @@ if (claims.length) {
             mode: store.mode,
             unpushed: unpushedCount(store.gitDir, store.gitPath),
             unreviewed: review(store).changes.length,
+            unreadable,
           }
         : {},
       resumeOptionsFromEnv(),

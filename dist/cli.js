@@ -1430,6 +1430,8 @@ var require_loader = __commonJS({
     var CHOMPING_CLIP = 1;
     var CHOMPING_STRIP = 2;
     var CHOMPING_KEEP = 3;
+    var MAX_SEQ_KEY_ITEMS = 20;
+    var MAX_SEQ_KEY_LENGTH = 256;
     var PATTERN_NON_PRINTABLE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x84\x86-\x9F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/;
     var PATTERN_NON_ASCII_LINE_BREAKS = /[\x85\u2028\u2029]/;
     var PATTERN_FLOW_INDICATORS = /[,\[\]\{\}]/;
@@ -1603,45 +1605,73 @@ var require_loader = __commonJS({
         state.result += _result;
       }
     }
+    function chargeMergeWork(state) {
+      state.totalMergeKeys += 1;
+      if (state.maxTotalMergeKeys !== -1 && state.totalMergeKeys > state.maxTotalMergeKeys) {
+        throwError(state, "merge keys exceeded maxTotalMergeKeys (" + state.maxTotalMergeKeys + ")");
+      }
+    }
     function mergeMappings(state, destination, source, overridableKeys) {
       var sourceKeys, key, index, quantity;
       if (!common.isObject(source)) {
         throwError(state, "cannot merge mappings; the provided source object is unacceptable");
       }
+      chargeMergeWork(state);
       sourceKeys = Object.keys(source);
       for (index = 0, quantity = sourceKeys.length; index < quantity; index += 1) {
         key = sourceKeys[index];
-        if (state.maxTotalMergeKeys !== -1 && ++state.totalMergeKeys > state.maxTotalMergeKeys) {
-          throwError(state, "merge keys exceeded maxTotalMergeKeys (" + state.maxTotalMergeKeys + ")");
-        }
+        chargeMergeWork(state);
         if (!_hasOwnProperty.call(destination, key)) {
           setProperty(destination, key, source[key]);
           overridableKeys[key] = true;
         }
       }
     }
-    function storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, valueNode, startLine, startPos) {
-      var index, quantity;
-      if (Array.isArray(keyNode)) {
-        keyNode = Array.prototype.slice.call(keyNode);
-        for (index = 0, quantity = keyNode.length; index < quantity; index += 1) {
-          if (Array.isArray(keyNode[index])) {
-            throwError(state, "nested arrays are not supported inside keys");
+    function normalizeKey(key) {
+      var result, index, item, remaining, cls, part;
+      if (Array.isArray(key)) {
+        result = "";
+        for (index = 0; index < key.length; index += 1) {
+          if (index === MAX_SEQ_KEY_ITEMS || result.length === MAX_SEQ_KEY_LENGTH) return result + "...";
+          item = key[index];
+          if (Array.isArray(item)) return null;
+          if (index > 0) result += ",";
+          remaining = MAX_SEQ_KEY_LENGTH - result.length;
+          if (item === null || typeof item === "undefined") {
+            item = "";
+          } else if (typeof item === "object") {
+            cls = _class(item);
+            if (cls === "[object Object]") item = "[object Object]";
+            else if (cls === "[object Uint8Array]") item = "[Binary]";
           }
-          if (typeof keyNode === "object" && _class(keyNode[index]) === "[object Object]") {
-            keyNode[index] = "[object Object]";
-          }
+          part = String(item);
+          if (part.length > remaining) return result + part.slice(0, remaining) + "...";
+          result += part;
         }
+        return result;
       }
-      if (typeof keyNode === "object" && _class(keyNode) === "[object Object]") {
-        keyNode = "[object Object]";
+      if (typeof key === "object" && key !== null) {
+        cls = _class(key);
+        if (cls === "[object Object]") return "[object Object]";
+        if (cls === "[object Uint8Array]") return null;
       }
-      keyNode = String(keyNode);
+      return String(key);
+    }
+    function storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, valueNode, startLine, startPos) {
+      var index, quantity, normalizedKey;
+      normalizedKey = normalizeKey(keyNode);
+      if (normalizedKey === null) {
+        throwError(state, Array.isArray(keyNode) ? "nested arrays are not supported inside keys" : "binary keys are not supported");
+      }
+      keyNode = normalizedKey;
       if (_result === null) {
         _result = {};
       }
       if (keyTag === "tag:yaml.org,2002:merge") {
         if (Array.isArray(valueNode)) {
+          if (valueNode.length > 100) {
+            throwError(state, "abnormal merge sequence size");
+          }
           for (index = 0, quantity = valueNode.length; index < quantity; index += 1) {
             mergeMappings(state, _result, valueNode[index], overridableKeys);
           }
@@ -3596,17 +3626,51 @@ function migrate(data, from) {
   let v = from;
   return d;
 }
-function parseClaim(raw, source) {
-  const { data: raw_data, content } = (0, import_gray_matter.default)(raw);
+var UnreadableClaimError = class extends Error {
+  constructor(source, why) {
+    super(`${source} is unreadable: ${why}. Fix the file (or restore it from git) and try again.`);
+    this.source = source;
+    this.why = why;
+    this.name = "UnreadableClaimError";
+  }
+};
+var FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n/;
+function yamlReason(e) {
+  const y = e;
+  if (!y?.reason) return "its frontmatter could not be parsed";
+  const line = typeof y.mark?.line === "number" ? ` (near line ${y.mark.line + 1})` : "";
+  return `invalid YAML, ${y.reason}${line}`;
+}
+function parseClaim(raw, source = "claim") {
+  if (!FRONTMATTER.test(raw)) {
+    throw new UnreadableClaimError(source, "it does not start with a plain `---` frontmatter line");
+  }
+  let parsed;
+  try {
+    parsed = (0, import_gray_matter.default)(raw, {
+      language: "yaml",
+      engines: {
+        javascript: () => {
+          throw new Error("disabled");
+        }
+      }
+    });
+  } catch (e) {
+    throw new UnreadableClaimError(source, yamlReason(e));
+  }
+  const { data: raw_data, content } = parsed;
   const declared = Number(raw_data.schema ?? SCHEMA_VERSION);
   const found = Number.isFinite(declared) && declared >= 1 ? declared : SCHEMA_VERSION;
   if (found > SCHEMA_VERSION) throw new SchemaTooNewError(found, SCHEMA_VERSION, source);
   const data = migrate(raw_data, found);
+  const missing = ["id", "type", "title"].filter((k) => data[k] === void 0 || data[k] === null || data[k] === "");
+  if (missing.length) throw new UnreadableClaimError(source, `it has no ${missing.join(" or ")}`);
   return {
     schema: SCHEMA_VERSION,
-    id: data.id,
+    id: String(data.id),
     type: data.type,
-    title: data.title,
+    title: String(data.title),
+    // a hand-edited `title: 2027` is a number to YAML
     body: content.trim(),
     status: data.status ?? "accepted",
     confidence: data.confidence ?? "tentative",
@@ -3746,6 +3810,10 @@ function revert(dir, ref) {
 var STATE_DIR = ".continuity";
 var CLAIMS = "claims";
 var LIVE_FOR_MISSION = /* @__PURE__ */ new Set(["active", "accepted", "frozen"]);
+function maybeFrozen(raw) {
+  const found = [...raw.matchAll(/^\s*status:\s*['"]?([a-z_]+)/gim)].map((m) => m[1].toLowerCase());
+  return !found.length || found.includes("frozen");
+}
 var TYPE_PREFIX = {
   mission: "mission",
   decision: "d",
@@ -3842,10 +3910,44 @@ var Store = class _Store {
     return existsSync(this.claimsDir());
   }
   // ---- reads -------------------------------------------------------
-  list() {
+  /**
+   * Read every claim file, keeping the ones that cannot be read apart from the
+   * ones that can. One malformed file used to throw out of here and take the
+   * whole resume with it, so a single bad hand edit or leftover merge conflict
+   * started the session with no decisions and no frozen items at all.
+   *
+   * A claim from a NEWER schema still throws: that is a build to upgrade, not a
+   * file to fix, and skipping it would be the silent half-parse it forbids.
+   */
+  scan() {
     const dir = this.claimsDir();
-    if (!existsSync(dir)) return [];
-    return readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => parseClaim(readFileSync(join(dir, f), "utf8"), f));
+    const claims = [];
+    const unreadable = [];
+    if (!existsSync(dir)) return { claims, unreadable };
+    for (const file of readdirSync(dir).filter((f) => f.endsWith(".md"))) {
+      let raw = "";
+      try {
+        raw = readFileSync(join(dir, file), "utf8");
+        claims.push(parseClaim(raw, file));
+      } catch (e) {
+        if (e instanceof SchemaTooNewError) throw e;
+        const why = e instanceof UnreadableClaimError ? e.why : "the file could not be opened";
+        unreadable.push({ file, id: file.slice(0, -3), why, maybeFrozen: maybeFrozen(raw), raw });
+      }
+    }
+    return { claims, unreadable };
+  }
+  /** Every readable claim. Callers that show state must also show unreadable(). */
+  list() {
+    return this.scan().claims;
+  }
+  /** Claim files that list() had to skip. */
+  unreadable() {
+    return this.scan().unreadable;
+  }
+  /** The skipped file holding the mission, if that is one of them. */
+  unreadableMission() {
+    return this.unreadable().find((u) => /^mission/.test(u.id) || /^type:\s*['"]?mission\b/m.test(u.raw));
   }
   get(id) {
     const p = join(this.claimsDir(), `${id}.md`);
@@ -3891,7 +3993,7 @@ var Store = class _Store {
     mkdirSync2(this.claimsDir(), { recursive: true });
     if (!mission) return;
     const existing = this.list().find((c) => c.type === "mission" && LIVE_FOR_MISSION.has(c.status));
-    if (existing) return;
+    if (existing || this.unreadableMission()) return;
     this.record({ type: "mission", title: mission, status: "active", confidence: "confirmed" });
   }
   write(c) {
@@ -3955,6 +4057,8 @@ var Store = class _Store {
   setMission(input) {
     const live = this.list().filter((c) => c.type === "mission" && LIVE_FOR_MISSION.has(c.status));
     const current = live[0];
+    const lost = current ? void 0 : this.unreadableMission();
+    if (lost) throw new UnreadableClaimError(lost.file, lost.why);
     if (!current) {
       return { claim: this.record({ type: "mission", title: input.title, body: input.body, status: "active", confidence: "confirmed" }) };
     }
@@ -4011,7 +4115,8 @@ var Store = class _Store {
   nextId(type) {
     const prefix = TYPE_PREFIX[type];
     if (!prefix) throw new Error(`unknown claim type: ${type}`);
-    const ids = this.list().map((c) => c.id);
+    const { claims, unreadable } = this.scan();
+    const ids = [...claims.map((c) => c.id), ...unreadable.map((u) => u.id)];
     if (type === "mission" && !ids.includes("mission")) return "mission";
     const seq = new RegExp(`^${prefix}(\\d+)`);
     let max = 0;
@@ -4030,6 +4135,7 @@ var Store = class _Store {
 };
 
 // src/core/resume.ts
+var MAX_UNREADABLE = 10;
 var DEFAULTS = { maxBytes: 16e3, maxBodyChars: 240 };
 function resumeOptionsFromEnv() {
   const n = (v) => {
@@ -4068,6 +4174,18 @@ function project(claims, meta, o, level) {
     L.push(`**Resume at:** ${next.title}${nb ? ` \u2014 ${nb}` : ""}`);
   }
   L.push("");
+  const bad = meta.unreadable ?? [];
+  if (bad.length) {
+    L.push("## \u26A0\uFE0F INCOMPLETE STATE \u2014 some claim files could not be read");
+    L.push(
+      "_These were skipped, so what follows is missing them. Tell the user, and do not assume a decision or constraint is absent just because it is not listed. Fix the file in .continuity/claims/ or restore it from git._"
+    );
+    for (const u of bad.slice(0, MAX_UNREADABLE)) {
+      L.push(`- ${u.file}: ${u.why}${u.maybeFrozen ? " \u2014 may hold a FROZEN item" : ""}`);
+    }
+    if (bad.length > MAX_UNREADABLE) L.push(`- \u2026and ${bad.length - MAX_UNREADABLE} more`);
+    L.push("");
+  }
   const sync = [];
   if (meta.mode === "central") {
     sync.push(
@@ -4192,10 +4310,26 @@ function resolveType(raw, fallback, title, res) {
 }
 function findOne(store, q) {
   const m = store.resolveClaims(q);
-  return m.length === 1 ? m[0] : void 0;
+  if (m.length !== 1) return void 0;
+  if (m[0].id !== q && store.unreadable().some((u) => mentions(u, q))) return void 0;
+  return m[0];
+}
+function mentions(u, q) {
+  const needle = q.toLowerCase();
+  return u.id.toLowerCase().includes(needle) || u.raw.toLowerCase().includes(needle);
+}
+function hiddenFrozen(store, q, matched) {
+  const suspects = store.unreadable().filter((u) => u.maybeFrozen);
+  return suspects.find((u) => mentions(u, q)) ?? (matched ? void 0 : suspects[0]);
 }
 function reconcile(store, ops) {
   const res = { applied: [], amended: [], superseded: [], parked: [], duplicates: [], notes: [] };
+  const skipped = store.unreadable();
+  if (skipped.length) {
+    res.notes.push(
+      `${skipped.length} claim file${skipped.length === 1 ? "" : "s"} could not be read and ${skipped.length === 1 ? "was" : "were"} not checked: ` + skipped.map((u) => u.file).join(", ")
+    );
+  }
   for (const op of ops) {
     const live = store.list().filter((c) => LIVE2.has(c.status));
     if (op.op === "add" || op.op === "reject") {
@@ -4228,6 +4362,21 @@ function reconcile(store, ops) {
           res.parked.push(
             frozen.length === 1 ? `${c2.id} conflicts with FROZEN ${target.id} \u2014 parked for review` : `${c2.id} declared a conflict matching ${frozen.length} FROZEN claims (${frozen.map((f) => f.id).join(", ")}) \u2014 ambiguous, parked for review`
           );
+          continue;
+        }
+        const hidden = hiddenFrozen(store, op.conflicts_with, candidates.length > 0);
+        if (hidden) {
+          const c2 = store.record({
+            type,
+            title: op.title,
+            body: op.body,
+            reason: op.reason,
+            status: "needs_review",
+            confidence: "tentative",
+            origin: "auto",
+            conflicts_with: hidden.id
+          });
+          res.parked.push(`${c2.id} may conflict with unreadable ${hidden.file}, which may be FROZEN \u2014 parked for review`);
           continue;
         }
         if (!candidates.length) {
@@ -4468,7 +4617,7 @@ function fail(msg) {
   process.exit(1);
 }
 process.on("uncaughtException", (e) => {
-  if (e instanceof SchemaTooNewError) fail(`continuity: ${e.message}`);
+  if (e instanceof SchemaTooNewError || e instanceof UnreadableClaimError) fail(`continuity: ${e.message}`);
   throw e;
 });
 var [cmd, ...rest] = process.argv.slice(2);
@@ -4497,6 +4646,7 @@ function getStore() {
     const known = Store.listProjects().join(", ") || "none";
     fail(`No project selected. Use --project <name>, or run 'continuity init' in a repo. Known projects: ${known}`);
   }
+  for (const u of s.unreadable()) console.error(`continuity: skipped ${u.file}: ${u.why}`);
   return s;
 }
 function saveMsg(s, msg) {
@@ -4525,7 +4675,7 @@ switch (cmd) {
   case "resume": {
     {
       const s = getStore();
-      process.stdout.write(renderResumeContext(s.list(), { mode: s.mode, unpushed: unpushedCount(s.gitDir, s.gitPath), unreviewed: review(s).changes.length }, resumeOptionsFromEnv()));
+      process.stdout.write(renderResumeContext(s.list(), { mode: s.mode, unpushed: unpushedCount(s.gitDir, s.gitPath), unreviewed: review(s).changes.length, unreadable: s.unreadable() }, resumeOptionsFromEnv()));
     }
     break;
   }

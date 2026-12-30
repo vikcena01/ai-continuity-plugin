@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { Claim, ClaimType, Confidence, Provenance, SCHEMA_VERSION, Status, defaultStatusFor, parseClaim, serializeClaim } from "./claim.js";
+import { Claim, ClaimType, Confidence, Provenance, SCHEMA_VERSION, SchemaTooNewError, Status, UnreadableClaimError, defaultStatusFor, parseClaim, serializeClaim } from "./claim.js";
 import { isRepo } from "./git.js";
 
 const STATE_DIR = ".continuity"; // repo-mode state dir
@@ -10,6 +10,23 @@ const CLAIMS = "claims";
 
 /** Statuses at which a mission is the current one. */
 const LIVE_FOR_MISSION = new Set<string>(["active", "accepted", "frozen"]);
+
+/** A claim file that was skipped because it could not be read. */
+export interface UnreadableFile {
+  file: string;
+  /** Filename without `.md`, which is the claim's id unless someone renamed it. */
+  id: string;
+  why: string;
+  /** True unless the raw text shows a status that is definitely not frozen. */
+  maybeFrozen: boolean;
+  raw: string;
+}
+
+/** Fail closed: no visible status, or any `status: frozen` line, counts as frozen. */
+function maybeFrozen(raw: string): boolean {
+  const found = [...raw.matchAll(/^\s*status:\s*['"]?([a-z_]+)/gim)].map((m) => m[1].toLowerCase());
+  return !found.length || found.includes("frozen");
+}
 
 /** Short, human-friendly id prefixes so `freeze d3` / `why c1` are typeable. */
 const TYPE_PREFIX: Record<ClaimType, string> = {
@@ -143,12 +160,47 @@ export class Store {
 
   // ---- reads -------------------------------------------------------
 
-  list(): Claim[] {
+  /**
+   * Read every claim file, keeping the ones that cannot be read apart from the
+   * ones that can. One malformed file used to throw out of here and take the
+   * whole resume with it, so a single bad hand edit or leftover merge conflict
+   * started the session with no decisions and no frozen items at all.
+   *
+   * A claim from a NEWER schema still throws: that is a build to upgrade, not a
+   * file to fix, and skipping it would be the silent half-parse it forbids.
+   */
+  private scan(): { claims: Claim[]; unreadable: UnreadableFile[] } {
     const dir = this.claimsDir();
-    if (!existsSync(dir)) return [];
-    return readdirSync(dir)
-      .filter((f) => f.endsWith(".md"))
-      .map((f) => parseClaim(readFileSync(join(dir, f), "utf8"), f));
+    const claims: Claim[] = [];
+    const unreadable: UnreadableFile[] = [];
+    if (!existsSync(dir)) return { claims, unreadable };
+    for (const file of readdirSync(dir).filter((f) => f.endsWith(".md"))) {
+      let raw = "";
+      try {
+        raw = readFileSync(join(dir, file), "utf8");
+        claims.push(parseClaim(raw, file));
+      } catch (e) {
+        if (e instanceof SchemaTooNewError) throw e;
+        const why = e instanceof UnreadableClaimError ? e.why : "the file could not be opened";
+        unreadable.push({ file, id: file.slice(0, -3), why, maybeFrozen: maybeFrozen(raw), raw });
+      }
+    }
+    return { claims, unreadable };
+  }
+
+  /** Every readable claim. Callers that show state must also show unreadable(). */
+  list(): Claim[] {
+    return this.scan().claims;
+  }
+
+  /** Claim files that list() had to skip. */
+  unreadable(): UnreadableFile[] {
+    return this.scan().unreadable;
+  }
+
+  /** The skipped file holding the mission, if that is one of them. */
+  private unreadableMission(): UnreadableFile | undefined {
+    return this.unreadable().find((u) => /^mission/.test(u.id) || /^type:\s*['"]?mission\b/m.test(u.raw));
   }
 
   get(id: string): Claim | undefined {
@@ -206,7 +258,7 @@ export class Store {
     mkdirSync(this.claimsDir(), { recursive: true });
     if (!mission) return;
     const existing = this.list().find((c) => c.type === "mission" && LIVE_FOR_MISSION.has(c.status));
-    if (existing) return;
+    if (existing || this.unreadableMission()) return;
     this.record({ type: "mission", title: mission, status: "active", confidence: "confirmed" });
   }
 
@@ -287,6 +339,9 @@ export class Store {
     const live = this.list().filter((c) => c.type === "mission" && LIVE_FOR_MISSION.has(c.status));
     const current = live[0];
 
+    const lost = current ? undefined : this.unreadableMission();
+    if (lost) throw new UnreadableClaimError(lost.file, lost.why);
+
     if (!current) {
       return { claim: this.record({ type: "mission", title: input.title, body: input.body, status: "active", confidence: "confirmed" }) };
     }
@@ -350,7 +405,10 @@ export class Store {
     // string itself, forking the id space. Callers validate via normalizeType().
     if (!prefix) throw new Error(`unknown claim type: ${type}`);
 
-    const ids = this.list().map((c) => c.id);
+    // Unreadable files count too: their ids are taken, and write() would
+    // otherwise replace a file the user could still have repaired.
+    const { claims, unreadable } = this.scan();
+    const ids = [...claims.map((c) => c.id), ...unreadable.map((u) => u.id)];
     if (type === "mission" && !ids.includes("mission")) return "mission";
 
     const seq = new RegExp(`^${prefix}(\\d+)`);

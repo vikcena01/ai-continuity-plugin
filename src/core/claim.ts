@@ -170,17 +170,69 @@ function migrate(data: Record<string, unknown>, from: number): Record<string, un
   return d;
 }
 
-export function parseClaim(raw: string, source?: string): Claim {
-  const { data: raw_data, content } = matter(raw);
+/**
+ * A claim file this build cannot turn into a claim: broken YAML, conflict
+ * markers, a missing id. Unlike SchemaTooNewError this is not fatal to a read —
+ * Store.list() skips the file and reports it, because one bad hand edit must not
+ * take every other decision down with it.
+ */
+export class UnreadableClaimError extends Error {
+  constructor(
+    readonly source: string,
+    readonly why: string,
+  ) {
+    super(`${source} is unreadable: ${why}. Fix the file (or restore it from git) and try again.`);
+    this.name = "UnreadableClaimError";
+  }
+}
+
+/** Frontmatter must open with a bare `---`. See parseClaim for why this is strict. */
+const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n/;
+
+/** One line, no file content: YAMLException.message quotes the source, `reason` does not. */
+function yamlReason(e: unknown): string {
+  const y = e as { reason?: string; mark?: { line?: number } };
+  if (!y?.reason) return "its frontmatter could not be parsed";
+  // `mark.line` is 0-based within the YAML, which starts on line 2 of the file.
+  const line = typeof y.mark?.line === "number" ? ` (near line ${y.mark.line + 1})` : "";
+  return `invalid YAML, ${y.reason}${line}`;
+}
+
+export function parseClaim(raw: string, source = "claim"): Claim {
+  // SECURITY: gray-matter picks its parser from the text after the opening `---`,
+  // and `---js` is eval()'d. Claim files arrive with a cloned repo and are read by
+  // the SessionStart hook, so that would run a stranger's code before the user
+  // types anything. Only a bare `---` is accepted, and the engine is disabled too.
+  if (!FRONTMATTER.test(raw)) {
+    throw new UnreadableClaimError(source, "it does not start with a plain `---` frontmatter line");
+  }
+  let parsed;
+  try {
+    // Passing options also bypasses gray-matter's cache, which otherwise returns
+    // an EMPTY result, not an error, the second time it sees the same bad file.
+    parsed = matter(raw, {
+      language: "yaml",
+      engines: {
+        javascript: () => {
+          throw new Error("disabled");
+        },
+      },
+    });
+  } catch (e) {
+    throw new UnreadableClaimError(source, yamlReason(e));
+  }
+  const { data: raw_data, content } = parsed;
   const declared = Number(raw_data.schema ?? SCHEMA_VERSION);
   const found = Number.isFinite(declared) && declared >= 1 ? declared : SCHEMA_VERSION;
   if (found > SCHEMA_VERSION) throw new SchemaTooNewError(found, SCHEMA_VERSION, source);
   const data = migrate(raw_data as Record<string, unknown>, found) as typeof raw_data;
+  const missing = ["id", "type", "title"].filter((k) => data[k] === undefined || data[k] === null || data[k] === "");
+  if (missing.length) throw new UnreadableClaimError(source, `it has no ${missing.join(" or ")}`);
   return {
     schema: SCHEMA_VERSION,
-    id: data.id,
+    id: String(data.id),
     type: data.type,
-    title: data.title,
+    title: String(data.title), // a hand-edited `title: 2027` is a number to YAML
     body: content.trim(),
     status: data.status ?? "accepted",
     confidence: data.confidence ?? "tentative",

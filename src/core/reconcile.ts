@@ -1,4 +1,4 @@
-import { Store } from "./store.js";
+import { Store, UnreadableFile } from "./store.js";
 import { CLAIM_TYPES, Claim, ClaimType, normalizeType } from "./claim.js";
 
 /**
@@ -64,11 +64,37 @@ function resolveType(
 
 function findOne(store: Store, q: string): Claim | undefined {
   const m = store.resolveClaims(q);
-  return m.length === 1 ? m[0] : undefined;
+  if (m.length !== 1) return undefined;
+  // A reference can look unique only because the other match is unreadable.
+  if (m[0].id !== q && store.unreadable().some((u) => mentions(u, q))) return undefined;
+  return m[0];
+}
+
+function mentions(u: UnreadableFile, q: string): boolean {
+  const needle = q.toLowerCase();
+  return u.id.toLowerCase().includes(needle) || u.raw.toLowerCase().includes(needle);
+}
+
+/**
+ * The frozen guard's view of files it cannot read. A declared conflict that
+ * mentions one, or that matches nothing readable, might be against a frozen claim
+ * we cannot see. Same rule as an ambiguous reference: fail closed and park.
+ */
+function hiddenFrozen(store: Store, q: string, matched: boolean): UnreadableFile | undefined {
+  const suspects = store.unreadable().filter((u) => u.maybeFrozen);
+  return suspects.find((u) => mentions(u, q)) ?? (matched ? undefined : suspects[0]);
 }
 
 export function reconcile(store: Store, ops: CaptureOp[]): CaptureResult {
   const res: CaptureResult = { applied: [], amended: [], superseded: [], parked: [], duplicates: [], notes: [] };
+
+  const skipped = store.unreadable();
+  if (skipped.length) {
+    res.notes.push(
+      `${skipped.length} claim file${skipped.length === 1 ? "" : "s"} could not be read and ${skipped.length === 1 ? "was" : "were"} not checked: ` +
+        skipped.map((u) => u.file).join(", "),
+    );
+  }
 
   for (const op of ops) {
     const live = store.list().filter((c) => LIVE.has(c.status));
@@ -126,6 +152,21 @@ export function reconcile(store: Store, ops: CaptureOp[]): CaptureResult {
                   .map((f) => f.id)
                   .join(", ")}) — ambiguous, parked for review`,
           );
+          continue;
+        }
+        const hidden = hiddenFrozen(store, op.conflicts_with, candidates.length > 0);
+        if (hidden) {
+          const c = store.record({
+            type,
+            title: op.title,
+            body: op.body,
+            reason: op.reason,
+            status: "needs_review",
+            confidence: "tentative",
+            origin: "auto",
+            conflicts_with: hidden.id,
+          });
+          res.parked.push(`${c.id} may conflict with unreadable ${hidden.file}, which may be FROZEN — parked for review`);
           continue;
         }
         // Not frozen, but say so rather than swallowing it: a declared conflict

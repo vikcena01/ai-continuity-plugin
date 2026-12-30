@@ -11,7 +11,12 @@ export interface ResumeMeta {
   unpushed?: number | null;
   /** Claims written since the last `continuity review`, or null if never reviewed. */
   unreviewed?: number | null;
+  /** Claim files that could not be read, so the state below is missing them. */
+  unreadable?: { file: string; why: string; maybeFrozen: boolean }[];
 }
+
+/** Names listed before the warning switches to a count. */
+const MAX_UNREADABLE = 10;
 
 /**
  * Budget for the projection. The resume context is injected into EVERY session
@@ -99,6 +104,22 @@ function project(claims: Claim[], meta: ResumeMeta, o: Required<ResumeOptions>, 
     L.push(`**Resume at:** ${next.title}${nb ? ` — ${nb}` : ""}`);
   }
   L.push("");
+
+  // First, and never trimmed: everything under this heading is built from the
+  // files that COULD be read, and a reader must know that before trusting it.
+  const bad = meta.unreadable ?? [];
+  if (bad.length) {
+    L.push("## ⚠️ INCOMPLETE STATE — some claim files could not be read");
+    L.push(
+      "_These were skipped, so what follows is missing them. Tell the user, and do not assume a decision or " +
+        "constraint is absent just because it is not listed. Fix the file in .continuity/claims/ or restore it from git._",
+    );
+    for (const u of bad.slice(0, MAX_UNREADABLE)) {
+      L.push(`- ${u.file}: ${u.why}${u.maybeFrozen ? " — may hold a FROZEN item" : ""}`);
+    }
+    if (bad.length > MAX_UNREADABLE) L.push(`- …and ${bad.length - MAX_UNREADABLE} more`);
+    L.push("");
+  }
 
   // Only rendered when something is actually wrong — a clean solo repo sees nothing.
   const sync: string[] = [];

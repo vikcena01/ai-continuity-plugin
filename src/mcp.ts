@@ -27,7 +27,7 @@ function resolveStore(project?: string): Store {
 
 /** Resume context plus the where-does-this-live facts (central-mode + unpushed warnings). */
 function renderFor(s: Store): string {
-  return renderResumeContext(s.list(), { mode: s.mode, unpushed: unpushedCount(s.gitDir, s.gitPath), unreviewed: review(s).changes.length }, resumeOptionsFromEnv());
+  return renderResumeContext(s.list(), { mode: s.mode, unpushed: unpushedCount(s.gitDir, s.gitPath), unreviewed: review(s).changes.length, unreadable: s.unreadable() }, resumeOptionsFromEnv());
 }
 
 function save(s: Store, msg: string): void {
@@ -35,7 +35,7 @@ function save(s: Store, msg: string): void {
 }
 
 const server = new McpServer(
-  { name: "continuity", version: "1.5.2" },
+  { name: "continuity", version: "1.5.3" },
   {
     instructions:
       "Continuity maintains durable, versioned project state across sessions. " +
@@ -65,7 +65,7 @@ server.registerTool(
       "all. Inside a repo that has .continuity/ this is usually irrelevant — that state is found from the " +
       "working directory.",
     inputSchema: {},
-    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   async () => text(Store.listProjects().join("\n") || "(no projects yet — call create_project)"),
 );
@@ -109,7 +109,7 @@ server.registerTool(
       .string()
       .optional()
       .describe("Named project in the central store. Omit inside a repo that has .continuity/, where state is found by walking up from the working directory.") },
-    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   async ({ project }) => text(renderFor(resolveStore(project))),
 );
@@ -148,15 +148,17 @@ server.registerTool(
         .optional()
         .describe("Maximum results, default 50. Raise it only when a broad listing is genuinely needed; the point of this tool is to stay cheaper than the projection."),
     },
-    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   async ({ project, query, type, status, limit }) => {
     const s = resolveStore(project);
     const found = s.search({ query, type, status, limit });
-    if (!found.length) return text("No claims match.");
+    const skipped = s.unreadable();
+    const warn = skipped.length ? `\n⚠️ Not searched, could not be read: ${skipped.map((u) => `${u.file} (${u.why})`).join("; ")}` : "";
+    if (!found.length) return text(`No claims match.${warn}`);
     const lines = found.map((c) => `[${c.status}] ${c.type} ${c.id} — ${c.title}`);
     const total = s.list().length;
-    return text(`${found.length} of ${total} claims:\n${lines.join("\n")}`);
+    return text(`${found.length} of ${total} claims:\n${lines.join("\n")}${warn}`);
   },
 );
 
@@ -470,7 +472,7 @@ server.registerTool(
         .string()
         .describe("Claim id (for example d4) or a unique substring of its title. Substrings are matched case-insensitively against both id and title, so a distinctive few words are usually enough."),
     },
-    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   async ({ project, id }) => {
     const s = resolveStore(project);

@@ -4,6 +4,37 @@ Every release so far keeps **claim-file schema 1**, so state written by any
 version reads in every other. See [The claim format](README.md#the-claim-format-a-contract)
 for the stability promise.
 
+## v1.5.3 — 2026-12-30
+
+**Security fix: a claim file could run code.** The frontmatter parser accepts a
+`---js` header and evaluates it as JavaScript. Claim files travel with a cloned
+repo and the SessionStart hook reads them, so opening an untrusted repo with the
+plugin installed could run its code before you typed anything. Only a plain `---`
+header is accepted now, and the JavaScript engine is disabled. Affects 1.5.2 and
+earlier: please upgrade.
+
+**One unreadable claim file no longer hides all the others.** A bad hand edit or a
+leftover merge conflict made `resume` crash and the SessionStart hook fail, so the
+session began with no decisions and no frozen items. The bad file is now skipped,
+everything else loads, and the resume context opens with a warning naming the file
+and the reason. Skipping does not weaken anything:
+
+- A capture whose declared conflict might be with an unreadable frozen claim is
+  parked for review, not applied.
+- New claims never overwrite an unreadable file, including the mission.
+- A claim from a newer schema is still refused outright, as before.
+
+**Dependency updates.** `js-yaml` 3.15.3 fixes a denial of service: a crafted
+claim file could make the parser very slow, which matters if you open a repo
+whose `.continuity/` you did not write. The MCP SDK moves to 1.32.3; its open
+advisories concern HTTP transports, OAuth and experimental tasks, none of which
+this stdio server uses.
+
+The four read-only tools now state `destructiveHint: false` explicitly instead of
+leaving it out.
+
+Still open: `zod` 3 has an advisory that is only fixed in zod 4, a major upgrade.
+
 ## v1.5.2 — 2026-12-30
 
 **The directory listing had no logo.** `plugin.json` never declared an `icon`,
