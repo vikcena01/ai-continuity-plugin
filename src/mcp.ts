@@ -35,7 +35,7 @@ function save(s: Store, msg: string): void {
 }
 
 const server = new McpServer(
-  { name: "continuity", version: "1.5.1" },
+  { name: "continuity", version: "1.5.2" },
   {
     instructions:
       "Continuity maintains durable, versioned project state across sessions. " +

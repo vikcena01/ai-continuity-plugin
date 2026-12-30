@@ -195,7 +195,7 @@ Known limits, tracked as claims in this repo's own `.continuity/`: the Stop-hook
 
 <img src="assets/mark.svg" alt="" width="26" align="left" hspace="12" vspace="2">
 
-A **C** drawn as one unbroken arc — the thread that survives between sessions — terminating in a node, a single captured claim. `assets/icon.svg` is the same mark on a rounded tile for an avatar or favicon; `assets/logo-light.svg` and `assets/logo-dark.svg` are the wordmark lockups, picked by `prefers-color-scheme` so both GitHub themes work.
+A **C** drawn as one unbroken arc — the thread that survives between sessions — terminating in a node, a single captured claim. The [assets folder](assets/) also holds the same mark on a rounded tile, used as the plugin's icon, and light and dark wordmark lockups, picked by `prefers-color-scheme` so both GitHub themes work.
 
 <br clear="left">
 

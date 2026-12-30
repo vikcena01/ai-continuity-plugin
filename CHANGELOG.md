@@ -4,6 +4,12 @@ Every release so far keeps **claim-file schema 1**, so state written by any
 version reads in every other. See [The claim format](README.md#the-claim-format-a-contract)
 for the stability promise.
 
+## v1.5.2 — 2026-12-30
+
+**The directory listing had no logo.** `plugin.json` never declared an `icon`,
+so there was nothing for the directory to show. It now points at a 512×512 PNG
+render of the existing icon. No behaviour changes.
+
 ## v1.5.1 — 2026-09-18
 
 **The skill contradicted the hook.** `SKILL.md` still said *"err toward capturing

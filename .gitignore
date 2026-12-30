@@ -1,4 +1,5 @@
 node_modules/
 *.log
+.DS_Store
 # dist/ is committed on purpose: the plugin's MCP server runs from bundled dist/
 # files so it installs with zero dependencies (no npm install step).
