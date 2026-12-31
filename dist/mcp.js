@@ -25699,6 +25699,10 @@ var Store = class _Store {
   }
 };
 
+// src/core/guidance.ts
+var FROZEN_CHALLENGE = "If you find evidence that a frozen item is wrong, tell the user and explain why. Do not work around it, and do not change it yourself.";
+var PROVISIONAL = "If the user settles something only provisionally ('for now', 'until X'), keep that in the title along with what would reopen it, e.g. 'Use SQLite for now; revisit when there is more than one writer'. If they gave no condition, write 'for now' and do not invent one.";
+
 // src/core/resume.ts
 var MAX_UNREADABLE = 10;
 var DEFAULTS = { maxBytes: 16e3, maxBodyChars: 240 };
@@ -25792,6 +25796,7 @@ function project(claims, meta, o, level) {
     for (const c of frozen) {
       L.push(`- [${c.id}] ${c.title}${c.body ? ` \u2014 ${c.body}` : ""}  _(confidence: ${c.confidence})_`);
     }
+    L.push(`_${FROZEN_CHALLENGE}_`);
     L.push("");
   }
   const decisions = by(claims, ["decision", "architecture"], /* @__PURE__ */ new Set(["accepted", "active"]));
@@ -26158,9 +26163,9 @@ function save(s, msg) {
   commit(s.gitDir, s.gitPath, msg);
 }
 var server = new McpServer(
-  { name: "continuity", version: "1.5.3" },
+  { name: "continuity", version: "1.5.4" },
   {
-    instructions: "Continuity maintains durable, versioned project state across sessions. At the START of working on an ongoing project, call resume_context (pass `project` if the user names one) and honor it: treat FROZEN items and rejected alternatives as authoritative \u2014 do not re-open or re-propose them. As the user makes decisions, sets constraints, or rejects alternatives, capture them with record_decision / record_constraint / record_rejection. Two shapes are missed most often and are worth watching for: FRAMING statements that set strategy or what matters ('X is the moat', 'Y is the real bottleneck') belong as a decision; and STANDING INSTRUCTIONS about how to operate or who decides ('never do X without asking', 'you have full ownership') belong as a CONSTRAINT, not a question, because a question reads as an open topic rather than a rule. (capture is autonomous \u2014 no need to ask permission). Capture SPARINGLY: only what a future session could not re-derive, never restatements of existing claims or progress narration, and keep bodies short because they are re-read every session. Prefer superseding an existing claim over adding a near-duplicate. Only call freeze_claim when the user explicitly wants something locked as unchangeable. If resume_context shows CONFLICTS NEEDING ATTENTION, or a risk/question there has actually been settled, close it with resolve_claim and a reason."
+    instructions: `Continuity maintains durable, versioned project state across sessions. At the START of working on an ongoing project, call resume_context (pass \`project\` if the user names one) and honor it: treat FROZEN items and rejected alternatives as authoritative \u2014 do not re-open or re-propose them. ${FROZEN_CHALLENGE} As the user makes decisions, sets constraints, or rejects alternatives, capture them with record_decision / record_constraint / record_rejection. Two shapes are missed most often and are worth watching for: FRAMING statements that set strategy or what matters ('X is the moat', 'Y is the real bottleneck') belong as a decision; and STANDING INSTRUCTIONS about how to operate or who decides ('never do X without asking', 'you have full ownership') belong as a CONSTRAINT, not a question, because a question reads as an open topic rather than a rule. (capture is autonomous \u2014 no need to ask permission). Capture SPARINGLY: only what a future session could not re-derive, never restatements of existing claims or progress narration, and keep bodies short because they are re-read every session. Prefer superseding an existing claim over adding a near-duplicate. ${PROVISIONAL} Only call freeze_claim when the user explicitly wants something locked as unchangeable. If resume_context shows CONFLICTS NEEDING ATTENTION, or a risk/question there has actually been settled, close it with resolve_claim and a reason.`
   }
 );
 var projectArg = { project: external_exports.string().optional().describe("Named project (central store). Omit inside a Claude Code repo.") };

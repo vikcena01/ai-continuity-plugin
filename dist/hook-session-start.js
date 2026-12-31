@@ -4050,6 +4050,9 @@ var Store = class _Store {
   }
 };
 
+// src/core/guidance.ts
+var FROZEN_CHALLENGE = "If you find evidence that a frozen item is wrong, tell the user and explain why. Do not work around it, and do not change it yourself.";
+
 // src/core/resume.ts
 var MAX_UNREADABLE = 10;
 var DEFAULTS = { maxBytes: 16e3, maxBodyChars: 240 };
@@ -4143,6 +4146,7 @@ function project(claims2, meta, o, level) {
     for (const c of frozen) {
       L.push(`- [${c.id}] ${c.title}${c.body ? ` \u2014 ${c.body}` : ""}  _(confidence: ${c.confidence})_`);
     }
+    L.push(`_${FROZEN_CHALLENGE}_`);
     L.push("");
   }
   const decisions = by(claims2, ["decision", "architecture"], /* @__PURE__ */ new Set(["accepted", "active"]));

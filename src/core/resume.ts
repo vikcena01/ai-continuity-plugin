@@ -1,3 +1,4 @@
+import { FROZEN_CHALLENGE } from "./guidance.js";
 import { Claim } from "./claim.js";
 
 /**
@@ -170,6 +171,7 @@ function project(claims: Claim[], meta: ResumeMeta, o: Required<ResumeOptions>, 
     for (const c of frozen) {
       L.push(`- [${c.id}] ${c.title}${c.body ? ` — ${c.body}` : ""}  _(confidence: ${c.confidence})_`);
     }
+    L.push(`_${FROZEN_CHALLENGE}_`);
     L.push("");
   }
 

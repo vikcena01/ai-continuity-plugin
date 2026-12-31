@@ -48,7 +48,7 @@ That's it — the bundled MCP server, the `continuity` skill (auto-resume + auto
 ```bash
 npm install
 npm run build   # typecheck + bundle to dist/
-npm test        # build + 241 assertions across twelve suites
+npm test        # build + 254 assertions across thirteen suites
 ```
 
 ## The loop (CLI)
@@ -175,7 +175,7 @@ See [CHANGELOG.md](CHANGELOG.md). Claim-file schema has remained 1 across every 
 
 ## Status
 
-**v1.5 — deterministic core + CLI + MCP server + Claude Code plugin.** Versioned claim files, collision-safe ids, fuzzy lookup, a budgeted resume projection, git-backed event log, and 241 assertions across twelve suites (`npm test`).
+**v1.5 — deterministic core + CLI + MCP server + Claude Code plugin.** Versioned claim files, collision-safe ids, fuzzy lookup, a budgeted resume projection, git-backed event log, and 254 assertions across thirteen suites (`npm test`).
 
 Working today:
 

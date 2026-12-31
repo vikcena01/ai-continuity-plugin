@@ -4,6 +4,23 @@ Every release so far keeps **claim-file schema 1**, so state written by any
 version reads in every other. See [The claim format](README.md#the-claim-format-a-contract)
 for the stability promise.
 
+## v1.5.4 — 2026-12-31
+
+Two gaps in what Claude is told, both raised by readers' questions.
+
+**Claude now speaks up when a frozen item looks wrong.** It was told never to change
+or contradict one, but not what to do on finding evidence against it, so it could
+work around the problem without a word. It is now told to say so and explain why.
+Changing a frozen item is still your call. The rule sits directly under the frozen
+list in the resume context, and in the skill and the MCP instructions.
+
+**"For now" is no longer lost.** A decision made provisionally was saved like a
+lasting one. Capture now keeps "for now", and whatever would reopen the decision, in
+the title, the one part of a claim that is never trimmed from the resume context.
+
+Both are instructions, so Claude can still miss a case. The claim format and the
+tools are unchanged.
+
 ## v1.5.3 — 2026-12-30
 
 **Security fix: a claim file could run code.** The frontmatter parser accepts a

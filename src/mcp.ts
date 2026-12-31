@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { Store } from "./core/store.js";
+import { FROZEN_CHALLENGE, PROVISIONAL } from "./core/guidance.js";
 import { renderResumeContext, resumeOptionsFromEnv } from "./core/resume.js";
 import { commit, ensureRepo, unpushedCount } from "./core/git.js";
 import { reconcile, CaptureOp } from "./core/reconcile.js";
@@ -35,12 +36,13 @@ function save(s: Store, msg: string): void {
 }
 
 const server = new McpServer(
-  { name: "continuity", version: "1.5.3" },
+  { name: "continuity", version: "1.5.4" },
   {
     instructions:
       "Continuity maintains durable, versioned project state across sessions. " +
       "At the START of working on an ongoing project, call resume_context (pass `project` if the user names one) and honor it: " +
       "treat FROZEN items and rejected alternatives as authoritative — do not re-open or re-propose them. " +
+      `${FROZEN_CHALLENGE} ` +
       "As the user makes decisions, sets constraints, or rejects alternatives, capture them with record_decision / record_constraint / record_rejection. " +
       "Two shapes are missed most often and are worth watching for: FRAMING statements that set strategy or what matters ('X is the moat', "
       + "'Y is the real bottleneck') belong as a decision; and STANDING INSTRUCTIONS about how to operate or who decides "
@@ -48,6 +50,7 @@ const server = new McpServer(
       "(capture is autonomous — no need to ask permission). Capture SPARINGLY: only what a future session could not re-derive, never " +
       "restatements of existing claims or progress narration, and keep bodies short because they are re-read every session. " +
       "Prefer superseding an existing claim over adding a near-duplicate. " +
+      `${PROVISIONAL} ` +
       "Only call freeze_claim when the user explicitly wants something locked as unchangeable. " +
       "If resume_context shows CONFLICTS NEEDING ATTENTION, or a risk/question there has actually been settled, close it with resolve_claim and a reason.",
   },

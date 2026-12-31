@@ -10,6 +10,7 @@
 //   2. a per-session time throttle on disk — blocks at most once per window, so
 //      even if (1) is ever missing, it physically cannot loop (a loop re-fires in
 //      milliseconds; real turns are seconds apart).
+import { PROVISIONAL } from "./core/guidance.js";
 import { readHookInput, throttle } from "./core/once.js";
 
 const THROTTLE_MS = 10_000;
@@ -44,6 +45,7 @@ const additionalContext =
   "(5) a STANDING INSTRUCTION about how to operate or who decides, e.g. 'never do X without asking', " +
   "'you have full ownership here'. Record as a CONSTRAINT, never as a question — a question reads as " +
   "an open topic, not a rule to obey. " +
+  `${PROVISIONAL} ` +
   "Do NOT record: your own explanations, restatements of existing claims, progress narration, or a " +
   "next_action rewrite unless the next step actually changed. Prefer superseding an existing claim " +
   "over adding a near-duplicate, and keep bodies short: they are re-read every session. " +

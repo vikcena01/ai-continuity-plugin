@@ -12,7 +12,8 @@ settled decisions.
 
 ## At the start of a session on an ongoing project
 Call `resume_context` (pass `project` if the user names one). Treat the result as authoritative:
-- **🔒 FROZEN** items must not be changed or reopened.
+- **🔒 FROZEN** items must not be changed or reopened. If you find evidence that one is wrong, tell
+  the user and explain why. Do not work around it, and do not change it yourself.
 - **🚫 Do NOT revisit** items are already rejected — do not re-propose them.
 - Continue from the **Resume at** next step.
 If nothing is returned and the work is clearly a new ongoing project, offer to `create_project`.
@@ -24,6 +25,10 @@ session could not re-derive, in one of these shapes:
 - A constraint future work must respect → `record_constraint`.
 - An alternative considered and rejected → `record_rejection` **with the reason**. A rejection
   without a reason is refused: the reason is what stops it being re-proposed.
+- A decision made only provisionally ("for now", "until X") → keep that in the **title**, along with
+  what would reopen it: "Use SQLite for now; revisit when there is more than one writer". If the user
+  gave no condition, write "for now" and do not invent one. Without this the next session reads a
+  stopgap as settled.
 - An open question, risk, milestone, or next action → `record_open`.
 - **FRAMING** — a statement setting strategy or what matters ("X is the moat", "Y is the real
   bottleneck"). These do not look like decisions and are the most commonly missed. Record as a
